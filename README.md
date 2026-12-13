@@ -14,7 +14,7 @@ Start readings are pre-filled from that aircraft's previous flight. Flights can 
 3. Authentication → Sign In / Providers → turn **off** "Allow new users to sign up" (keeps it private).
 4. Authentication → Users → Add user → email `scott@flightlog.local` (username + `@flightlog.local`),
    set a password, tick "Auto confirm". Signing in with `scott` uses that account.
-5. Project Settings → API keys: copy the Project URL and the publishable key.
+5. The live project URL and publishable key are already in `.env.production`.
 
 Every signed-in user can see and edit every flight and aircraft.
 
