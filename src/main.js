@@ -364,6 +364,8 @@ function renderFlightForm(id) {
   const existing = id ? state.flights.find((f) => f.id === id) : null;
   if (id && !existing) return go('flights');
   if (!state.aircraft) return go('flights');
+  // Only whoever logged a flight can change it (also enforced by the database).
+  const readOnly = !!existing && existing.created_by !== state.session?.user?.id;
   const f = existing || {
     flight_date: today(),
     pilot: myName(),
@@ -387,7 +389,7 @@ function renderFlightForm(id) {
 
   shell(
     'new',
-    existing ? 'Edit flight' : `Log ${esc(REG)}`,
+    readOnly ? 'Flight' : existing ? 'Edit flight' : `Log ${esc(REG)}`,
     `<form id="flight" class="form" novalidate>
       <datalist id="pilotNames">${pilotNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <datalist id="paxNames">${paxNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -438,13 +440,26 @@ function renderFlightForm(id) {
         </div>
       </div>
 
-      <button class="btn primary block" type="submit">${existing ? 'Save changes' : 'Save flight'}</button>
-      ${existing ? `<button class="btn danger block" type="button" id="del">Delete flight</button>` : ''}
+      ${
+        readOnly
+          ? ''
+          : `<button class="btn primary block" type="submit">${existing ? 'Save changes' : 'Save flight'}</button>
+      ${existing ? `<button class="btn danger block" type="button" id="del">Delete flight</button>` : ''}`
+      }
     </form>`,
-    `<a class="text-btn" href="#/flights">Cancel</a>`
+    `<a class="text-btn" href="#/flights">${readOnly ? 'Done' : 'Cancel'}</a>`
   );
 
   const form = document.getElementById('flight');
+  if (readOnly) {
+    form.querySelector('.eis').hidden = true;
+    for (const x of form.elements) x.disabled = true;
+    form.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="card readonly-note">Logged by ${esc(existing.pilot)}. Only the person who logged a flight can change or delete it.</div>`
+    );
+    form.onsubmit = (e) => e.preventDefault();
+  }
   const el = (n) => form.elements[n];
 
   // Prefill start readings from the aircraft's previous flight.
@@ -468,7 +483,8 @@ function renderFlightForm(id) {
 
   // EIS photo -> Hobbs/Tach end. The phone offers camera or photo library itself.
   const input = document.getElementById('eisPhoto');
-  form.querySelector('[data-pick]').onclick = () => input.click();
+  const pickBtn = form.querySelector('[data-pick]');
+  if (pickBtn) pickBtn.onclick = () => input.click();
   {
     input.onchange = () => {
       const file = input.files?.[0];
@@ -515,6 +531,21 @@ function renderFlightForm(id) {
     if (rec.hobbs_end < rec.hobbs_start) return toast('Hobbs end is less than start', 'error');
     if (rec.tach_start != null && rec.tach_end != null && rec.tach_end < rec.tach_start)
       return toast('Tacho end is less than start', 'error');
+
+    // Things that are allowed but usually a typo: ask before saving.
+    const doubts = [];
+    const prev = lastFlight(existing?.id);
+    const gap = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) > 0.05;
+    if (rec.flight_date > today()) doubts.push(`The date ${fmtDate(rec.flight_date)} is in the future.`);
+    if (!existing && gap(rec.hobbs_start, prev?.hobbs_end))
+      doubts.push(`Hobbs start ${fmt1(rec.hobbs_start)} doesn't match the last flight's end (${fmt1(prev.hobbs_end)}).`);
+    if (!existing && gap(rec.tach_start, prev?.tach_end))
+      doubts.push(`Tacho start ${fmt1(rec.tach_start)} doesn't match the last flight's end (${fmt1(prev.tach_end)}).`);
+    if (rec.hobbs_end - rec.hobbs_start > 8)
+      doubts.push(`${(rec.hobbs_end - rec.hobbs_start).toFixed(1)} hrs is a long flight. Check Hobbs end.`);
+    if (rec.tach_start != null && rec.tach_end != null && rec.tach_end - rec.tach_start > 8)
+      doubts.push(`${(rec.tach_end - rec.tach_start).toFixed(1)} tacho hrs is a lot for one flight. Check Tacho end.`);
+    if (doubts.length && !confirm(`Please check:\n\n• ${doubts.join('\n• ')}\n\nSave anyway?`)) return;
 
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true;

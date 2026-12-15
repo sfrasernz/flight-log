@@ -238,3 +238,6 @@ body.no-scroll { overflow: hidden; }
 /* account */
 .account-head { display: flex; flex-direction: column; gap: 2px; }
 .account-head b { font-size: 22px; }
+
+.readonly-note { margin: 4px 0 14px; padding: 14px 16px; font-weight: 600; border-left: 5px solid var(--muted); }
+.form input:disabled, .form select:disabled { color: var(--text); opacity: 1; -webkit-text-fill-color: var(--text); }
