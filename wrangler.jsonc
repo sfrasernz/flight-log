@@ -1,8 +1,19 @@
 {
   "name": "flight-log",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only /api/* reaches the Worker code; everything else is served straight from the assets.
+    "run_worker_first": ["/api/*"]
+  },
+  // Workers AI (free daily allowance) reads the EIS photo. No API key needed.
+  "ai": { "binding": "AI" },
+  // Public values, used by the Worker to check that a caller is signed in.
+  "vars": {
+    "SUPABASE_URL": "https://ihnirdchqrpqbsyrlepl.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_y7eI_WuPf0taDeli_YWy-w_-CMM9kRu"
   }
 }

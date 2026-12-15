@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
+import { photoToDataUrl, readTimers, checkReading } from './eis.js';
 
 const env = import.meta.env;
 const USER_DOMAIN = env.VITE_USERNAME_DOMAIN || 'flightlog.local';
@@ -296,6 +297,18 @@ function renderFlightForm(id) {
         <label>Passenger 4<input name="passenger_4" list="names" value="${v('passenger_4')}" autocapitalize="words" /></label>
       </div>
 
+      <div class="eis">
+        <div class="eis-text"><b>Fill from EIS photo</b><small>Photograph the Aircraft Timers page to fill Hobbs and Tacho end</small></div>
+        <div class="eis-btns">
+          <button type="button" class="btn" data-pick="camera">
+            <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</button>
+          <button type="button" class="btn" data-pick="library">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>Choose photo</button>
+        </div>
+        <input type="file" accept="image/*" capture="environment" id="eisCamera" hidden />
+        <input type="file" accept="image/*" id="eisLibrary" hidden />
+      </div>
+
       <h3 class="section">Hobbs</h3>
       <div class="group">
         <div class="row">
@@ -357,6 +370,27 @@ function renderFlightForm(id) {
   });
   if (el('aircraft_id').tagName === 'SELECT') el('aircraft_id').onchange = () => (prefill(true), updateFlown());
   form.addEventListener('input', updateFlown);
+
+  // EIS photo -> Hobbs/Tach end. Two inputs so "Take photo" opens the camera directly.
+  form.querySelector('[data-pick=camera]').onclick = () => document.getElementById('eisCamera').click();
+  form.querySelector('[data-pick=library]').onclick = () => document.getElementById('eisLibrary').click();
+  for (const input of [document.getElementById('eisCamera'), document.getElementById('eisLibrary')]) {
+    input.onchange = () => {
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      openReadingSheet(file, {
+        hobbsStart: num(el('hobbs_start').value),
+        tachStart: num(el('tach_start').value),
+        apply: ({ hobbs, tach }) => {
+          if (hobbs != null) el('hobbs_end').value = hobbs.toFixed(1);
+          if (tach != null) el('tach_end').value = tach.toFixed(1);
+          updateFlown();
+          toast('Readings filled in', 'ok');
+        },
+      });
+    };
+  }
   prefill(false);
   updateFlown();
 
@@ -413,6 +447,93 @@ function renderFlightForm(id) {
     toast('Flight deleted');
     go('flights');
   });
+}
+
+// ---------- EIS photo reading sheet ----------
+function openReadingSheet(file, { hobbsStart, tachStart, apply }) {
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet-wrap';
+  const preview = URL.createObjectURL(file);
+  sheet.innerHTML = `
+    <div class="sheet" role="dialog" aria-label="Readings from photo">
+      <div class="sheet-head"><h2>Readings from photo</h2><button type="button" class="text-btn" data-close>Cancel</button></div>
+      <img class="sheet-photo" src="${preview}" alt="EIS photo" />
+      <div class="sheet-body"><div class="reading-status"><div class="spinner"></div><span>Reading the timers…</span></div></div>
+    </div>`;
+  document.body.appendChild(sheet);
+  document.body.classList.add('no-scroll');
+  requestAnimationFrame(() => sheet.classList.add('show'));
+  let closed = false;
+  const close = () => {
+    closed = true;
+    sheet.classList.remove('show');
+    document.body.classList.remove('no-scroll');
+    setTimeout(() => (sheet.remove(), URL.revokeObjectURL(preview)), 250);
+  };
+  sheet.querySelector('[data-close]').onclick = close;
+  sheet.addEventListener('click', (e) => {
+    if (e.target === sheet) close();
+  });
+  const body = sheet.querySelector('.sheet-body');
+
+  (async () => {
+    let r;
+    try {
+      const image = await photoToDataUrl(file);
+      const { data } = await sb.auth.getSession();
+      if (!data.session) throw new Error('Please sign in again');
+      r = await readTimers(image, data.session.access_token);
+    } catch (e) {
+      if (closed) return;
+      body.innerHTML = `<p class="reading-error">${esc(e.message)}</p>
+        <p class="muted small">Try a straighter photo with less glare, or enter the numbers by hand.</p>
+        <button type="button" class="btn block" data-close>Close</button>`;
+      body.querySelector('[data-close]').onclick = close;
+      return;
+    }
+    if (closed) return;
+    body.innerHTML = `
+      <form class="form" id="readingForm" novalidate>
+        <div class="group">
+          <div class="row">
+            <label>Hobbs end<input name="hobbs" inputmode="decimal" value="${r.hobbs != null ? r.hobbs.toFixed(1) : ''}" /></label>
+            <label>Tacho end<input name="tach" inputmode="decimal" value="${r.tach != null ? r.tach.toFixed(1) : ''}" /></label>
+          </div>
+          <div class="computed"><span>Hours flown</span><b id="sheetFlown">–</b></div>
+        </div>
+        <ul class="warnings" id="warnings"></ul>
+        <p class="muted small">Check these against the photo before using them.</p>
+        <button class="btn primary block" type="submit">Use these readings</button>
+      </form>`;
+    const rf = body.querySelector('#readingForm');
+    const refresh = () => {
+      const hobbs = num(rf.elements.hobbs.value);
+      const tach = num(rf.elements.tach.value);
+      const ok = (x) => x != null && !isNaN(x);
+      const flown = document.getElementById('sheetFlown');
+      const d = ok(hobbs) && hobbsStart != null ? hobbs - hobbsStart : null;
+      flown.textContent = d == null ? '–' : d.toFixed(1) + ' hrs';
+      flown.classList.toggle('bad', d != null && d < 0);
+      const warnings = checkReading({
+        hobbsStart,
+        tachStart,
+        hobbs: ok(hobbs) ? hobbs : null,
+        tach: ok(tach) ? tach : null,
+        hobbsCurrent: r.hobbs_current,
+      });
+      document.getElementById('warnings').innerHTML = warnings.map((w) => `<li>${esc(w)}</li>`).join('');
+    };
+    rf.addEventListener('input', refresh);
+    refresh();
+    rf.onsubmit = (e) => {
+      e.preventDefault();
+      const hobbs = num(rf.elements.hobbs.value);
+      const tach = num(rf.elements.tach.value);
+      if ([hobbs, tach].some((x) => x != null && isNaN(x))) return toast('Check the numbers', 'error');
+      apply({ hobbs, tach });
+      close();
+    };
+  })();
 }
 
 // ---------- aircraft ----------
