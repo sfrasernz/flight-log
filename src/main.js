@@ -201,6 +201,57 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
+// ---------- next service ----------
+// Highest reading logged so far (tach_end can be blank on some flights).
+const currentReading = (basis) =>
+  state.flights.reduce((m, f) => (f[basis + '_end'] != null ? Math.max(m ?? -Infinity, Number(f[basis + '_end'])) : m), null);
+
+function serviceStatus() {
+  const a = state.aircraft;
+  if (a?.service_due_hours == null) return null;
+  const basis = a.service_due_basis === 'hobbs' ? 'hobbs' : 'tach';
+  const due = Number(a.service_due_hours);
+  const current = currentReading(basis);
+  const remaining = current == null ? null : due - current;
+  const warn = Number(a.service_warn_hours ?? 10);
+  const level = remaining == null ? 'ok' : remaining <= 0 ? 'over' : remaining <= warn ? 'soon' : 'ok';
+  return { basis, label: basis === 'tach' ? 'Tacho' : 'Hobbs', due, current, remaining, warn, level,
+    booked: a.service_booked_date, note: a.service_note };
+}
+
+// Reminder shown on Flights and Aircraft when the service is close or overdue.
+function serviceBanner() {
+  const st = serviceStatus();
+  if (!st || st.level === 'ok') return '';
+  const what = esc(st.note || 'Service');
+  const head =
+    st.level === 'over'
+      ? `${what} overdue by ${(-st.remaining).toFixed(1)} hrs`
+      : `${what} due in ${st.remaining.toFixed(1)} hrs`;
+  const sub = st.booked
+    ? `Booked for ${fmtDate(st.booked)}.`
+    : `Due at ${fmt1(st.due)} ${st.label.toLowerCase()}. Time to book ${esc(REG)} in.`;
+  return `<a class="svc-banner ${st.level}${st.booked && st.level === 'soon' ? ' booked' : ''}" href="#/aircraft-edit">
+      <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>
+      <div><b>${head}</b><span>${sub}</span></div>
+    </a>`;
+}
+
+// Always-visible summary on the Aircraft screen.
+function serviceCard() {
+  const st = serviceStatus();
+  if (!st)
+    return `<a class="card svc-card empty-svc" href="#/aircraft-edit"><b>Next service</b>
+      <span class="muted small">Not set. Tap to add the hours it's due at.</span></a>`;
+  const left =
+    st.remaining == null ? '–' : st.remaining <= 0 ? `${(-st.remaining).toFixed(1)} over` : `${st.remaining.toFixed(1)} to go`;
+  return `<a class="card svc-card ${st.level}" href="#/aircraft-edit">
+      <div class="svc-top"><b>${esc(st.note || 'Next service')}</b><span class="svc-left">${left}</span></div>
+      <div class="muted small">Due at ${fmt1(st.due)} ${st.label.toLowerCase()} · now ${fmt1(st.current)} ·
+        reminder from ${fmt1(st.warn)} hrs before${st.booked ? ` · booked ${fmtDate(st.booked)}` : ''}</div>
+    </a>`;
+}
+
 // ---------- aircraft hero ----------
 const PLANE_SVG = `<svg viewBox="0 0 24 24"><path d="M12 3c-.8 0-1.4.7-1.4 1.5V10L3 14.5v2l7.6-2.4V19L8.5 20.6V22l3.5-1 3.5 1v-1.4L13.4 19v-4.9l7.6 2.4v-2L13.4 10V4.5C13.4 3.7 12.8 3 12 3z"/></svg>`;
 
@@ -225,7 +276,7 @@ function renderFlights() {
     .reduce((s, f) => s + Number(f.hours_flown || 0), 0);
   const last = lastFlight();
 
-  let body = installCard(false) + hero(`<div class="hero-stats">
+  let body = serviceBanner() + installCard(false) + hero(`<div class="hero-stats">
       <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
       <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
       <div><small>${thisYear}</small><b>${yearHrs.toFixed(1)}</b></div>
@@ -564,6 +615,8 @@ function renderAircraft() {
         <div><small>Fuel</small><b>${last?.fuel_remaining != null ? fmt1(last.fuel_remaining) + ' ' + FUEL_UNIT : '–'}</b></div>
       </div>
       ${last ? `<div class="muted small hero-last">Last flown ${fmtDate(last.flight_date)} by ${esc(last.pilot)}</div>` : ''}`)}
+     ${serviceBanner()}
+     ${serviceCard()}
      ${a.notes ? `<div class="card notes">${esc(a.notes)}</div>` : ''}
      ${installCard(true)}
      <a class="btn block" href="#/aircraft-edit">Edit details</a>
@@ -583,15 +636,54 @@ function renderAircraftForm() {
         <label>Type<input name="type" value="${esc(a.type)}" placeholder="e.g. Cessna 182" /></label>
         <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
       </div>
+
+      <h3 class="section">Next service</h3>
+      <div class="group">
+        <label>Service<input name="service_note" value="${esc(a.service_note)}" placeholder="e.g. 100 hourly, annual" /></label>
+        <div class="row">
+          <label>Due at (hrs)<input name="service_due_hours" inputmode="decimal" value="${esc(a.service_due_hours)}" placeholder="e.g. 1950.0" /></label>
+          <label>Counted on<select name="service_due_basis">
+            <option value="tach" ${a.service_due_basis !== 'hobbs' ? 'selected' : ''}>Tacho</option>
+            <option value="hobbs" ${a.service_due_basis === 'hobbs' ? 'selected' : ''}>Hobbs</option>
+          </select></label>
+        </div>
+        <div class="row">
+          <label>Remind within (hrs)<input name="service_warn_hours" inputmode="decimal" value="${esc(a.service_warn_hours ?? 10)}" /></label>
+          <label>Booked for<input type="date" name="service_booked_date" value="${esc(a.service_booked_date)}" /></label>
+        </div>
+        <div class="computed"><span>Hours to go</span><b id="svcLeft">–</b></div>
+      </div>
+      <p class="muted small form-hint">After the service, enter the next due hours and clear the booked date.</p>
       <button class="btn primary block" type="submit">Save</button>
     </form>`,
     `<a class="text-btn" href="#/aircraft">Cancel</a>`
   );
   const form = document.getElementById('acf');
+  const showLeft = () => {
+    const due = num(form.elements.service_due_hours.value);
+    const cur = currentReading(form.elements.service_due_basis.value);
+    const out = document.getElementById('svcLeft');
+    if (due == null || isNaN(due) || cur == null) return (out.textContent = '–'), out.classList.remove('bad');
+    out.textContent = (due - cur).toFixed(1) + ' hrs';
+    out.classList.toggle('bad', due - cur <= Number(form.elements.service_warn_hours.value || 0));
+  };
+  form.addEventListener('input', showLeft);
+  form.addEventListener('change', showLeft);
+  showLeft();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
-    const rec = { type: fd.get('type').trim() || null, notes: fd.get('notes').trim() || null };
+    const rec = {
+      type: fd.get('type').trim() || null,
+      notes: fd.get('notes').trim() || null,
+      service_note: fd.get('service_note').trim() || null,
+      service_due_hours: num(fd.get('service_due_hours').trim()),
+      service_due_basis: fd.get('service_due_basis'),
+      service_warn_hours: num(fd.get('service_warn_hours').trim()) ?? 10,
+      service_booked_date: fd.get('service_booked_date') || null,
+    };
+    if ([rec.service_due_hours, rec.service_warn_hours].some((x) => x != null && (isNaN(x) || x < 0)))
+      return toast('Check the service hours', 'error');
     const { data, error } = await sb.from('aircraft').update(rec).eq('id', a.id).select().single();
     if (error) return toast(error.message, 'error');
     state.aircraft = data;
