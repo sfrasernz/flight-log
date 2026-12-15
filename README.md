@@ -8,6 +8,19 @@ Aircraft, date, description, pilot, passengers 2–4, Hobbs start/end, tacho sta
 hours flown (Hobbs end − Hobbs start, calculated by the database), oil added, fuel remaining.
 Start readings are pre-filled from that aircraft's previous flight. Flights can be exported to CSV.
 
+## Fill Hobbs and Tacho from an EIS photo
+On the Log flight screen, **Take photo** or **Choose photo** of the EIS "Aircraft Timers" page.
+The app shrinks the photo and sends it to `/api/read-timers` (the Worker in `worker/index.js`),
+which asks a Cloudflare Workers AI vision model (Llama 4 Scout, falling back to Mistral Small 3.1)
+for the **Total** Hobbs and Tach hours. The readings appear in a sheet to check and edit, with
+warnings if they are lower than the start readings, more than 15 hrs past them, or don't match the
+EIS "Current Flight" Hobbs. Nothing is saved until you tap **Save flight**.
+
+- No API key: the model is reached through the `AI` binding in `wrangler.jsonc`.
+- Cost: Workers AI's free allowance (10,000 neurons a day) covers far more photos than a flight log needs.
+- Only signed-in users can call it: the Worker checks the Supabase session token.
+- Photos are not stored.
+
 ## 1. Supabase
 1. Create a free project at supabase.com.
 2. SQL Editor → run `supabase/migrations/0001_flight_log.sql`.
@@ -29,6 +42,9 @@ npm run dev
 Connect the GitHub repo in Cloudflare → Workers & Pages → Create → Import a repository, with
 build command `npm run build`, deploy command `npx wrangler deploy`, and the `VITE_*` variables
 from `.env.example` set as build variables. Or from a laptop: `npm run build && npx wrangler deploy`.
+The deploy includes a small Worker (`worker/index.js`) for the photo reading; Workers AI is enabled
+for the account automatically on first use. `npm run dev` doesn't run the Worker, so to try the photo
+feature locally use `npm run build && npx wrangler dev --remote`.
 
 The publishable key is safe to ship in the browser; the database is protected by row level security.
 
