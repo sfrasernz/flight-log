@@ -85,6 +85,8 @@ const routes = {
   flight: (id) => renderFlightForm(id),
   aircraft: renderAircraft,
   'aircraft-edit': () => renderAircraftForm(),
+  stats: renderStats,
+  account: renderAccount,
 };
 
 function go(path) {
@@ -114,10 +116,14 @@ function shell(active, title, body, headerRight = '') {
     <nav class="tabbar">
       <a href="#/flights" class="${active === 'flights' ? 'on' : ''}">
         <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Flights</span></a>
+      <a href="#/stats" class="${active === 'stats' ? 'on' : ''}">
+        <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span>Stats</span></a>
       <a href="#/new" class="fab" aria-label="Log a flight">
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a>
       <a href="#/aircraft" class="${active === 'aircraft' ? 'on' : ''}">
-        <svg viewBox="0 0 24 24"><path d="M12 3c-.8 0-1.4.7-1.4 1.5V10L3 14.5v2l7.6-2.4V19L8.5 20.6V22l3.5-1 3.5 1v-1.4L13.4 19v-4.9l7.6 2.4v-2L13.4 10V4.5C13.4 3.7 12.8 3 12 3z"/></svg><span>Aircraft</span></a>
+        <svg class="filled" viewBox="0 0 24 24"><path d="M12 3c-.8 0-1.4.7-1.4 1.5V10L3 14.5v2l7.6-2.4V19L8.5 20.6V22l3.5-1 3.5 1v-1.4L13.4 19v-4.9l7.6 2.4v-2L13.4 10V4.5C13.4 3.7 12.8 3 12 3z"/></svg><span>Aircraft</span></a>
+      <a href="#/account" class="${active === 'account' ? 'on' : ''}">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Account</span></a>
     </nav>`;
 }
 
@@ -619,10 +625,8 @@ function renderAircraft() {
      ${serviceCard()}
      ${a.notes ? `<div class="card notes">${esc(a.notes)}</div>` : ''}
      ${installCard(true)}
-     <a class="btn block" href="#/aircraft-edit">Edit details</a>
-     <button class="btn block" id="logout">Sign out</button>`
+     <a class="btn block" href="#/aircraft-edit">Edit details</a>`
   );
-  document.getElementById('logout').onclick = () => sb.auth.signOut();
   bindInstall();
 }
 
@@ -689,6 +693,183 @@ function renderAircraftForm() {
     state.aircraft = data;
     toast('Saved', 'ok');
     go('aircraft');
+  };
+}
+
+// ---------- statistics ----------
+const PERIODS = [
+  ['year', 'This year'],
+  ['12m', '12 months'],
+  ['all', 'All time'],
+];
+let statsPeriod = localStorage.getItem('fl.statsPeriod') || 'year';
+
+function inPeriod(f, period) {
+  if (period === 'all') return true;
+  if (period === 'year') return f.flight_date.startsWith(String(new Date().getFullYear()));
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - 1);
+  return f.flight_date > d.toISOString().slice(0, 10);
+}
+
+function renderStats() {
+  const list = state.flights.filter((f) => inPeriod(f, statsPeriod));
+  const hrs = (f) => Number(f.hours_flown || 0);
+  const total = list.reduce((s, f) => s + hrs(f), 0);
+  const n = list.length;
+  const longest = list.reduce((m, f) => (!m || hrs(f) > hrs(m) ? f : m), null);
+  const days = new Set(list.map((f) => f.flight_date)).size;
+  const tachPairs = list.filter((f) => f.tach_start != null && f.tach_end != null);
+  const tachHrs = tachPairs.reduce((s, f) => s + (f.tach_end - f.tach_start), 0);
+  const tachHobbs = tachPairs.reduce((s, f) => s + hrs(f), 0);
+  const oil = list.reduce((s, f) => s + Number(f.oil_added || 0), 0);
+  const paxFlights = list.filter((f) => f.passenger_2 || f.passenger_3 || f.passenger_4).length;
+
+  // Hours per month, last 12 months (always, so the chart keeps its shape).
+  const months = [];
+  const now = new Date();
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    months.push({ key, label: d.toLocaleDateString(undefined, { month: 'narrow' }),
+      name: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), hrs: 0, n: 0 });
+  }
+  for (const f of state.flights) {
+    const m = months.find((x) => f.flight_date.startsWith(x.key));
+    if (m) (m.hrs += hrs(f)), m.n++;
+  }
+  const maxM = Math.max(1, ...months.map((m) => m.hrs));
+
+  // By pilot.
+  const pilots = Object.values(
+    list.reduce((acc, f) => {
+      const p = (acc[f.pilot] ||= { name: f.pilot, hrs: 0, n: 0, oil: 0 });
+      p.hrs += hrs(f);
+      p.n++;
+      return acc;
+    }, {})
+  ).sort((a, b) => b.hrs - a.hrs);
+  const maxP = Math.max(1, ...pilots.map((p) => p.hrs));
+
+  const tile = (label, value, sub = '') =>
+    `<div class="tile"><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  const avgMins = n ? Math.round((total / n) * 60) : null;
+
+  const body = `
+    <div class="chips">${PERIODS.map(([k, l]) => `<button data-p="${k}" class="chip ${statsPeriod === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${
+      !n
+        ? `<div class="empty"><p>No flights in this period.</p></div>`
+        : `
+    <div class="tiles">
+      ${tile('Hours flown', total.toFixed(1), `${n} flight${n === 1 ? '' : 's'} on ${days} day${days === 1 ? '' : 's'}`)}
+      ${tile('Average flight', (total / n).toFixed(1) + ' hrs', `${Math.floor(avgMins / 60)}h ${avgMins % 60}m`)}
+      ${tile('Longest flight', fmt1(hrs(longest)) + ' hrs', `${fmtDate(longest.flight_date)} · ${esc(longest.pilot)}`)}
+      ${tile('Tacho per Hobbs hr', tachHobbs ? (tachHrs / tachHobbs).toFixed(2) : '–', tachHobbs ? `${tachHrs.toFixed(1)} tacho hrs` : 'needs tacho readings')}
+    </div>
+
+    <h3 class="section">Hours per month</h3>
+    <div class="card months">
+      <div class="months-read" id="monthRead">Tap a bar for its month. Last 12 months: ${months.reduce((s, m) => s + m.hrs, 0).toFixed(1)} hrs</div>
+      <div class="months-plot" role="img" aria-label="Hours flown per month, last 12 months">
+        ${months
+          .map(
+            (m, i) => `<button type="button" class="mcol" data-m="${i}" aria-label="${m.name}: ${m.hrs.toFixed(1)} hours">
+              <span class="mbar" style="height:${m.hrs ? Math.max(3, (m.hrs / maxM) * 100) : 0}%"></span>
+              <span class="mlab">${m.label}</span></button>`
+          )
+          .join('')}
+      </div>
+      <table class="sr-only"><tr><th>Month</th><th>Hours</th><th>Flights</th></tr>
+        ${months.map((m) => `<tr><td>${m.name}</td><td>${m.hrs.toFixed(1)}</td><td>${m.n}</td></tr>`).join('')}</table>
+    </div>
+
+    <h3 class="section">Oil</h3>
+    <div class="tiles">
+      ${tile('Oil added', `${+oil.toFixed(2)} ${OIL_UNIT}`, `${list.filter((f) => Number(f.oil_added) > 0).length} top-ups`)}
+      ${tile(`Hours per ${OIL_UNIT}`, oil > 0 ? (total / oil).toFixed(1) : '–', oil > 0 ? `${((oil / total) * 10).toFixed(2)} ${OIL_UNIT} per 10 hrs` : 'no oil added yet')}
+    </div>
+
+    <h3 class="section">By pilot</h3>
+    <div class="card pilots">
+      ${pilots
+        .map(
+          (p) => `<div class="pilot">
+            <div class="pilot-top"><b>${esc(p.name)}</b><span>${p.hrs.toFixed(1)} hrs</span></div>
+            <div class="bar"><i style="width:${(p.hrs / maxP) * 100}%"></i></div>
+            <div class="muted small">${p.n} flight${p.n === 1 ? '' : 's'} · avg ${(p.hrs / p.n).toFixed(1)} hrs · ${total ? Math.round((p.hrs / total) * 100) : 0}% of hours</div>
+          </div>`
+        )
+        .join('')}
+    </div>
+    <p class="muted small form-hint">${paxFlights} of ${n} flights carried passengers.</p>`
+    }
+
+`;
+
+  shell('stats', 'Statistics', body);
+  app.querySelectorAll('[data-p]').forEach((b) => {
+    b.onclick = () => {
+      statsPeriod = b.dataset.p;
+      localStorage.setItem('fl.statsPeriod', statsPeriod);
+      renderStats();
+    };
+  });
+  const read = document.getElementById('monthRead');
+  app.querySelectorAll('[data-m]').forEach((b) => {
+    const show = () => {
+      const m = months[b.dataset.m];
+      app.querySelectorAll('.mcol').forEach((x) => x.classList.toggle('on', x === b));
+      read.innerHTML = `<b>${m.name}</b> · ${m.hrs.toFixed(1)} hrs · ${m.n} flight${m.n === 1 ? '' : 's'}`;
+    };
+    b.addEventListener('click', show);
+    b.addEventListener('mouseenter', show);
+  });
+}
+
+// ---------- account ----------
+function renderAccount() {
+  const email = state.session?.user?.email || '';
+  const username = email.endsWith('@' + USER_DOMAIN) ? email.slice(0, -USER_DOMAIN.length - 1) : email;
+  shell(
+    'account',
+    'Account',
+    `<div class="card account-head"><small class="muted">Signed in as</small><b>${esc(username)}</b></div>
+
+     <h3 class="section">Change password</h3>
+     <form id="pwf" class="form" novalidate>
+       <div class="group">
+         <label>Current password<input type="password" name="current" autocomplete="current-password" required /></label>
+         <label>New password<input type="password" name="next" autocomplete="new-password" minlength="8" required /></label>
+         <label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" required /></label>
+       </div>
+       <p class="muted small form-hint">At least 8 characters.</p>
+       <button class="btn primary block" type="submit">Change password</button>
+     </form>
+
+     <button class="btn block" id="logout">Sign out</button>`
+  );
+  document.getElementById('logout').onclick = () => sb.auth.signOut();
+  const form = document.getElementById('pwf');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const { current, next, confirm: again } = Object.fromEntries(new FormData(form));
+    if (!current) return toast('Enter your current password', 'error');
+    if (next.length < 8) return toast('New password needs at least 8 characters', 'error');
+    if (next !== again) return toast("The new passwords don't match", 'error');
+    if (next === current) return toast('Choose a different password', 'error');
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    btn.textContent = 'Changing…';
+    // Check the current password first, so a borrowed unlocked phone can't change it.
+    const check = await sb.auth.signInWithPassword({ email, password: current });
+    let error = check.error ? { message: 'Current password is wrong' } : null;
+    if (!error) ({ error } = await sb.auth.updateUser({ password: next }));
+    btn.disabled = false;
+    btn.textContent = 'Change password';
+    if (error) return toast(error.message, 'error');
+    form.reset();
+    toast('Password changed', 'ok');
   };
 }
 
