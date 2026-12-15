@@ -2,7 +2,8 @@
 
 # Flight Log
 
-A small mobile-first web app for logging flights across several aircraft.
+A small mobile-first web app for logging the flights of one aircraft, ZK-OFC, in its red and white colours.
+It installs to a phone's home screen and opens full screen like a native app.
 Static frontend (Vite, plain JS) on Cloudflare; data and sign-in on Supabase (free tier).
 
 ## What it records per flight
@@ -11,7 +12,8 @@ hours flown (Hobbs end − Hobbs start, calculated by the database), oil added, 
 Start readings are pre-filled from that aircraft's previous flight. Flights can be exported to CSV.
 
 ## Fill Hobbs and Tacho from an EIS photo
-On the Log flight screen, **Take photo** or **Choose photo** of the EIS "Aircraft Timers" page.
+On the Log flight screen, tap **Choose photo** (the phone offers the camera or the photo library)
+and pick a photo of the EIS "Aircraft Timers" page.
 The app shrinks the photo and sends it to `/api/read-timers` (the Worker in `worker/index.js`),
 which asks a Cloudflare Workers AI vision model (Llama 4 Scout, falling back to Mistral Small 3.1)
 for the **Total** Hobbs and Tach hours. The readings appear in a sheet to check and edit, with
@@ -50,9 +52,17 @@ feature locally use `npm run build && npx wrangler dev --remote`.
 
 The publishable key is safe to ship in the browser; the database is protected by row level security.
 
+## Install on a phone
+- **iPhone (Safari):** Share → Add to Home Screen. The app shows these steps until it's installed.
+- **Android (Chrome):** the app shows an **Install app** button (or use the browser menu → Install app).
+
+`public/manifest.webmanifest`, the PNG icons and `public/sw.js` (a small service worker that caches the
+app so it opens without signal; data still needs a connection) make this work.
+
 ## Settings (`.env`)
 | Variable | Default | Meaning |
 |---|---|---|
+| `VITE_AIRCRAFT_REG` | `ZK-OFC` | The one aircraft this app logs (its row is created on first sign-in if missing) |
 | `VITE_USERNAME_DOMAIN` | `flightlog.local` | Suffix added to usernames to make the login email |
 | `VITE_FUEL_UNIT` | `L` | Label for fuel remaining |
 | `VITE_OIL_UNIT` | `qt` | Label for oil added |

@@ -6,6 +6,8 @@ const env = import.meta.env;
 const USER_DOMAIN = env.VITE_USERNAME_DOMAIN || 'flightlog.local';
 const FUEL_UNIT = env.VITE_FUEL_UNIT || 'L';
 const OIL_UNIT = env.VITE_OIL_UNIT || 'qt';
+// This app logs one aircraft.
+const REG = (env.VITE_AIRCRAFT_REG || 'ZK-OFC').toUpperCase();
 
 const app = document.getElementById('app');
 
@@ -20,9 +22,8 @@ const sb = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY
 // ---------- state ----------
 const state = {
   session: null,
-  aircraft: [],
+  aircraft: null, // the one aircraft row (REG)
   flights: [],
-  filter: localStorage.getItem('fl.filter') || 'all',
   loaded: false,
 };
 
@@ -40,7 +41,6 @@ const today = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 const toEmail = (u) => (u.includes('@') ? u.trim() : `${u.trim().toLowerCase()}@${USER_DOMAIN}`);
-const aircraftById = (id) => state.aircraft.find((a) => a.id === id);
 
 function toast(msg, kind = '') {
   const t = document.createElement('div');
@@ -54,23 +54,24 @@ function toast(msg, kind = '') {
   }, 2600);
 }
 
-// Latest flight (by hobbs) for an aircraft, optionally excluding one flight id.
-function lastFlight(aircraftId, excludeId) {
-  return state.flights
-    .filter((f) => f.aircraft_id === aircraftId && f.id !== excludeId)
-    .sort((a, b) => Number(b.hobbs_end) - Number(a.hobbs_end))[0];
+// Latest flight (by Hobbs), optionally excluding one flight id.
+function lastFlight(excludeId) {
+  return state.flights.filter((f) => f.id !== excludeId).sort((a, b) => Number(b.hobbs_end) - Number(a.hobbs_end))[0];
 }
 
 // ---------- data ----------
 async function loadData() {
-  const [a, f] = await Promise.all([
-    sb.from('aircraft').select('*').order('registration'),
-    sb.from('flights').select('*').order('flight_date', { ascending: false }).order('hobbs_end', { ascending: false }),
-  ]);
-  if (a.error || f.error) {
-    toast((a.error || f.error).message, 'error');
-    return;
-  }
+  // Find this app's aircraft, creating its row the first time.
+  let a = await sb.from('aircraft').select('*').eq('registration', REG).maybeSingle();
+  if (!a.error && !a.data) a = await sb.from('aircraft').insert({ registration: REG }).select().single();
+  if (a.error) return toast(a.error.message, 'error');
+  const f = await sb
+    .from('flights')
+    .select('*')
+    .eq('aircraft_id', a.data.id)
+    .order('flight_date', { ascending: false })
+    .order('hobbs_end', { ascending: false });
+  if (f.error) return toast(f.error.message, 'error');
   state.aircraft = a.data;
   state.flights = f.data;
   state.loaded = true;
@@ -83,7 +84,7 @@ const routes = {
   new: () => renderFlightForm(),
   flight: (id) => renderFlightForm(id),
   aircraft: renderAircraft,
-  'aircraft-edit': (id) => renderAircraftForm(id),
+  'aircraft-edit': () => renderAircraftForm(),
 };
 
 function go(path) {
@@ -124,7 +125,7 @@ function shell(active, title, body, headerRight = '') {
 function renderLogin() {
   app.innerHTML = `
     <main class="screen center login">
-      <div class="brand"><img src="/icon.svg" alt="" /><h1>Flight Log</h1></div>
+      <div class="brand"><img src="/icon.svg" alt="" /><h1>${esc(REG)}</h1><p class="muted">Flight log</p></div>
       <form class="card" id="login">
         <label>Username<input name="u" autocomplete="username" autocapitalize="none" required /></label>
         <label>Password<input name="p" type="password" autocomplete="current-password" required /></label>
@@ -146,31 +147,91 @@ function renderLogin() {
   };
 }
 
+// ---------- install to home screen ----------
+let installPrompt = null; // Android/desktop Chrome hands us this; iPhone needs Share > Add to Home Screen
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (['', 'flights', 'aircraft'].includes(location.hash.replace(/^#\/?/, '').split('/')[0]) && state.session) route();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  document.querySelector('.install')?.remove();
+});
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// force: show even if dismissed (Aircraft screen)
+function installCard(force) {
+  if (isInstalled() || (!force && localStorage.getItem('fl.installDismissed'))) return '';
+  let how;
+  if (installPrompt) how = `<button type="button" class="btn primary" id="installBtn">Install app</button>`;
+  else if (isIOS())
+    how = `<ol class="install-steps">
+        <li>Tap <b>Share</b> <svg class="share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg> in Safari's toolbar</li>
+        <li>Choose <b>Add to Home Screen</b>, then <b>Add</b></li>
+      </ol>`;
+  else how = `<p class="muted small">Open your browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>`;
+  return `<div class="install">
+      <img src="/icon-192.png" alt="" />
+      <div class="install-body">
+        <b>Put ${esc(REG)} on your home screen</b>
+        <span class="muted small">Opens full screen like a normal app.</span>
+        ${how}
+      </div>
+      ${force ? '' : `<button type="button" class="install-x" aria-label="Not now">&times;</button>`}
+    </div>`;
+}
+
+function bindInstall() {
+  document.getElementById('installBtn')?.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    installPrompt = null;
+    if (outcome === 'accepted') document.querySelector('.install')?.remove();
+  });
+  document.querySelector('.install-x')?.addEventListener('click', () => {
+    localStorage.setItem('fl.installDismissed', '1');
+    document.querySelector('.install')?.remove();
+  });
+}
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+
+// ---------- aircraft hero ----------
+const PLANE_SVG = `<svg viewBox="0 0 24 24"><path d="M12 3c-.8 0-1.4.7-1.4 1.5V10L3 14.5v2l7.6-2.4V19L8.5 20.6V22l3.5-1 3.5 1v-1.4L13.4 19v-4.9l7.6 2.4v-2L13.4 10V4.5C13.4 3.7 12.8 3 12 3z"/></svg>`;
+
+function hero(extra = '') {
+  const ac = state.aircraft;
+  return `<div class="hero">
+      <div class="hero-band">
+        <div class="hero-text"><b>${esc(REG)}</b>${ac?.type ? `<span>${esc(ac.type)}</span>` : ''}</div>
+        ${PLANE_SVG}
+      </div>
+      ${extra}
+    </div>`;
+}
+
 // ---------- flights list ----------
 function renderFlights() {
-  const ac = state.aircraft;
-  if (state.filter !== 'all' && !aircraftById(state.filter)) state.filter = 'all';
-  const list = state.flights.filter((f) => state.filter === 'all' || f.aircraft_id === state.filter);
+  const list = state.flights;
   const total = list.reduce((s, f) => s + Number(f.hours_flown || 0), 0);
   const thisYear = String(new Date().getFullYear());
   const yearHrs = list
     .filter((f) => f.flight_date.startsWith(thisYear))
     .reduce((s, f) => s + Number(f.hours_flown || 0), 0);
+  const last = lastFlight();
 
-  const chips =
-    ac.length > 1
-      ? `<div class="chips">
-          <button data-f="all" class="chip ${state.filter === 'all' ? 'on' : ''}">All</button>
-          ${ac.map((a) => `<button data-f="${a.id}" class="chip ${state.filter === a.id ? 'on' : ''}">${esc(a.registration)}</button>`).join('')}
-        </div>`
-      : '';
-
-  let body;
-  if (!ac.length) {
-    body = `<div class="empty"><p>Add your first aircraft to start logging.</p>
-      <a class="btn primary" href="#/aircraft-edit">Add aircraft</a></div>`;
-  } else if (!list.length) {
-    body = `${chips}<div class="empty"><p>No flights yet.</p><a class="btn primary" href="#/new">Log a flight</a></div>`;
+  let body = installCard(false) + hero(`<div class="hero-stats">
+      <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
+      <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+      <div><small>${thisYear}</small><b>${yearHrs.toFixed(1)}</b></div>
+    </div>`);
+  if (!list.length) {
+    body += `<div class="empty"><p>No flights yet.</p><a class="btn primary" href="#/new">Log a flight</a></div>`;
   } else {
     let lastMonth = '';
     const rows = list
@@ -182,10 +243,7 @@ function renderFlights() {
         return `${header}
           <a class="flight" href="#/flight/${f.id}">
             <div class="flight-main">
-              <div class="flight-top">
-                <span class="date">${fmtDate(f.flight_date)}</span>
-                ${ac.length > 1 ? `<span class="tag">${esc(aircraftById(f.aircraft_id)?.registration)}</span>` : ''}
-              </div>
+              <div class="flight-top"><span class="date">${fmtDate(f.flight_date)}</span></div>
               <div class="desc">${esc(f.description || 'Flight')}</div>
               <div class="people">${esc(f.pilot)}${pax.length ? ` <span class="muted">+ ${esc(pax.join(', '))}</span>` : ''}</div>
             </div>
@@ -193,12 +251,7 @@ function renderFlights() {
           </a>`;
       })
       .join('');
-    body = `${chips}
-      <div class="stats">
-        <div><b>${total.toFixed(1)}</b><small>Total hrs</small></div>
-        <div><b>${yearHrs.toFixed(1)}</b><small>${thisYear} hrs</small></div>
-        <div><b>${list.length}</b><small>Flights</small></div>
-      </div>
+    body += `<div class="list-head muted small">${list.length} flight${list.length === 1 ? '' : 's'} · ${total.toFixed(1)} hrs logged</div>
       <div class="list">${rows}</div>`;
   }
 
@@ -209,21 +262,14 @@ function renderFlights() {
     `<button class="icon-btn" id="export" title="Export CSV" aria-label="Export CSV">
        <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>`
   );
-
-  app.querySelectorAll('[data-f]').forEach((b) => {
-    b.onclick = () => {
-      state.filter = b.dataset.f;
-      localStorage.setItem('fl.filter', state.filter);
-      renderFlights();
-    };
-  });
   document.getElementById('export').onclick = () => exportCsv(list);
+  bindInstall();
 }
 
 function exportCsv(list) {
   const cols = [
     ['Date', (f) => f.flight_date],
-    ['Aircraft', (f) => aircraftById(f.aircraft_id)?.registration],
+    ['Aircraft', () => REG],
     ['Description', (f) => f.description],
     ['Pilot', (f) => f.pilot],
     ['Passenger 2', (f) => f.passenger_2],
@@ -241,7 +287,7 @@ function exportCsv(list) {
   const csv = [cols.map((c) => cell(c[0])).join(','), ...list.map((f) => cols.map((c) => cell(c[1](f))).join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = `flight-log-${today()}.csv`;
+  a.download = `${REG}-flight-log-${today()}.csv`;
   a.click();
 }
 
@@ -249,15 +295,7 @@ function exportCsv(list) {
 function renderFlightForm(id) {
   const existing = id ? state.flights.find((f) => f.id === id) : null;
   if (id && !existing) return go('flights');
-  const active = state.aircraft.filter((a) => a.active || a.id === existing?.aircraft_id);
-  if (!active.length) return go('aircraft-edit');
-
-  const defaultAc =
-    existing?.aircraft_id ||
-    (state.filter !== 'all' && aircraftById(state.filter)?.active ? state.filter : null) ||
-    localStorage.getItem('fl.lastAircraft') ||
-    active[0].id;
-  const acId = active.some((a) => a.id === defaultAc) ? defaultAc : active[0].id;
+  if (!state.aircraft) return go('flights');
   const f = existing || {
     flight_date: today(),
     pilot: localStorage.getItem('fl.lastPilot') || '',
@@ -269,22 +307,12 @@ function renderFlightForm(id) {
 
   shell(
     'new',
-    existing ? 'Edit flight' : 'Log flight',
+    existing ? 'Edit flight' : `Log ${esc(REG)}`,
     `<form id="flight" class="form" novalidate>
       <datalist id="names">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
 
       <div class="group">
-        <label>Aircraft
-          ${
-            active.length <= 4
-              ? `<div class="seg" id="acSeg">${active
-                  .map((a) => `<button type="button" data-ac="${a.id}" class="${a.id === acId ? 'on' : ''}">${esc(a.registration)}</button>`)
-                  .join('')}</div><input type="hidden" name="aircraft_id" value="${acId}" />`
-              : `<select name="aircraft_id">${active
-                  .map((a) => `<option value="${a.id}" ${a.id === acId ? 'selected' : ''}>${esc(a.registration)}</option>`)
-                  .join('')}</select>`
-          }
-        </label>
+        <input type="hidden" name="aircraft_id" value="${state.aircraft.id}" />
         <label>Date<input type="date" name="flight_date" value="${v('flight_date')}" required /></label>
         <label>Description<input name="description" value="${v('description')}" placeholder="e.g. Local circuits, trip to Taupō" /></label>
       </div>
@@ -298,15 +326,10 @@ function renderFlightForm(id) {
       </div>
 
       <div class="eis">
-        <div class="eis-text"><b>Fill from EIS photo</b><small>Photograph the Aircraft Timers page to fill Hobbs and Tacho end</small></div>
-        <div class="eis-btns">
-          <button type="button" class="btn" data-pick="camera">
-            <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</button>
-          <button type="button" class="btn" data-pick="library">
-            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>Choose photo</button>
-        </div>
-        <input type="file" accept="image/*" capture="environment" id="eisCamera" hidden />
-        <input type="file" accept="image/*" id="eisLibrary" hidden />
+        <div class="eis-text"><b>Fill from EIS photo</b><small>Take or choose a photo of the Aircraft Timers page to fill Hobbs and Tacho end</small></div>
+        <button type="button" class="btn" data-pick>
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Choose photo</button>
+        <input type="file" accept="image/*" id="eisPhoto" hidden />
       </div>
 
       <h3 class="section">Hobbs</h3>
@@ -346,7 +369,7 @@ function renderFlightForm(id) {
   // Prefill start readings from the aircraft's previous flight.
   function prefill(force) {
     if (existing) return;
-    const prev = lastFlight(el('aircraft_id').value);
+    const prev = lastFlight();
     if (force || !el('hobbs_start').value) el('hobbs_start').value = prev?.hobbs_end ?? '';
     if (force || !el('tach_start').value) el('tach_start').value = prev?.tach_end ?? '';
   }
@@ -360,21 +383,12 @@ function renderFlightForm(id) {
     out.classList.toggle('bad', d < 0);
   }
 
-  form.querySelectorAll('[data-ac]').forEach((b) => {
-    b.onclick = () => {
-      form.querySelectorAll('[data-ac]').forEach((x) => x.classList.toggle('on', x === b));
-      el('aircraft_id').value = b.dataset.ac;
-      prefill(true);
-      updateFlown();
-    };
-  });
-  if (el('aircraft_id').tagName === 'SELECT') el('aircraft_id').onchange = () => (prefill(true), updateFlown());
   form.addEventListener('input', updateFlown);
 
-  // EIS photo -> Hobbs/Tach end. Two inputs so "Take photo" opens the camera directly.
-  form.querySelector('[data-pick=camera]').onclick = () => document.getElementById('eisCamera').click();
-  form.querySelector('[data-pick=library]').onclick = () => document.getElementById('eisLibrary').click();
-  for (const input of [document.getElementById('eisCamera'), document.getElementById('eisLibrary')]) {
+  // EIS photo -> Hobbs/Tach end. The phone offers camera or photo library itself.
+  const input = document.getElementById('eisPhoto');
+  form.querySelector('[data-pick]').onclick = () => input.click();
+  {
     input.onchange = () => {
       const file = input.files?.[0];
       input.value = '';
@@ -434,7 +448,6 @@ function renderFlightForm(id) {
     else state.flights.unshift(data);
     state.flights.sort((a, b) => b.flight_date.localeCompare(a.flight_date) || b.hobbs_end - a.hobbs_end);
     localStorage.setItem('fl.lastPilot', rec.pilot);
-    localStorage.setItem('fl.lastAircraft', rec.aircraft_id);
     toast(existing ? 'Flight updated' : 'Flight saved', 'ok');
     go('flights');
   };
@@ -538,49 +551,39 @@ function openReadingSheet(file, { hobbsStart, tachStart, apply }) {
 
 // ---------- aircraft ----------
 function renderAircraft() {
-  const cards = state.aircraft
-    .map((a) => {
-      const fl = state.flights.filter((f) => f.aircraft_id === a.id);
-      const hrs = fl.reduce((s, f) => s + Number(f.hours_flown || 0), 0);
-      const last = lastFlight(a.id);
-      return `<a class="ac-card ${a.active ? '' : 'inactive'}" href="#/aircraft-edit/${a.id}">
-          <div class="ac-head"><b>${esc(a.registration)}</b><span class="muted">${esc(a.type || '')}</span>
-            ${a.active ? '' : '<span class="tag">Inactive</span>'}</div>
-          <div class="ac-stats">
-            <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
-            <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
-            <div><small>Logged</small><b>${hrs.toFixed(1)}</b></div>
-            <div><small>Fuel</small><b>${last?.fuel_remaining != null ? fmt1(last.fuel_remaining) + ' ' + FUEL_UNIT : '–'}</b></div>
-          </div>
-          ${last ? `<div class="muted small">Last flown ${fmtDate(last.flight_date)} by ${esc(last.pilot)}</div>` : ''}
-        </a>`;
-    })
-    .join('');
+  const a = state.aircraft;
+  const last = lastFlight();
+  const hrs = state.flights.reduce((s, f) => s + Number(f.hours_flown || 0), 0);
   shell(
     'aircraft',
     'Aircraft',
-    `${cards || '<div class="empty"><p>No aircraft yet.</p></div>'}
-     <a class="btn primary block" href="#/aircraft-edit">Add aircraft</a>
+    `${hero(`<div class="hero-stats four">
+        <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
+        <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+        <div><small>Logged</small><b>${hrs.toFixed(1)}</b></div>
+        <div><small>Fuel</small><b>${last?.fuel_remaining != null ? fmt1(last.fuel_remaining) + ' ' + FUEL_UNIT : '–'}</b></div>
+      </div>
+      ${last ? `<div class="muted small hero-last">Last flown ${fmtDate(last.flight_date)} by ${esc(last.pilot)}</div>` : ''}`)}
+     ${a.notes ? `<div class="card notes">${esc(a.notes)}</div>` : ''}
+     ${installCard(true)}
+     <a class="btn block" href="#/aircraft-edit">Edit details</a>
      <button class="btn block" id="logout">Sign out</button>`
   );
   document.getElementById('logout').onclick = () => sb.auth.signOut();
+  bindInstall();
 }
 
-function renderAircraftForm(id) {
-  const a = id ? aircraftById(id) : null;
-  const used = a && state.flights.some((f) => f.aircraft_id === a.id);
+function renderAircraftForm() {
+  const a = state.aircraft;
   shell(
     'aircraft',
-    a ? esc(a.registration) : 'Add aircraft',
+    esc(REG),
     `<form id="acf" class="form">
       <div class="group">
-        <label>Registration<input name="registration" value="${esc(a?.registration)}" placeholder="ZK-ABC" autocapitalize="characters" required /></label>
-        <label>Type<input name="type" value="${esc(a?.type)}" placeholder="e.g. Cessna 172" /></label>
-        <label>Notes<textarea name="notes" rows="3">${esc(a?.notes)}</textarea></label>
-        ${a ? `<label class="switch"><span>Active (shown when logging)</span><input type="checkbox" name="active" ${a.active ? 'checked' : ''} /></label>` : ''}
+        <label>Type<input name="type" value="${esc(a.type)}" placeholder="e.g. Cessna 182" /></label>
+        <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
       </div>
-      <button class="btn primary block" type="submit">${a ? 'Save' : 'Add aircraft'}</button>
-      ${a && !used ? `<button class="btn danger block" type="button" id="del">Delete aircraft</button>` : ''}
+      <button class="btn primary block" type="submit">Save</button>
     </form>`,
     `<a class="text-btn" href="#/aircraft">Cancel</a>`
   );
@@ -588,30 +591,13 @@ function renderAircraftForm(id) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
-    const rec = {
-      registration: fd.get('registration').trim().toUpperCase(),
-      type: fd.get('type').trim() || null,
-      notes: fd.get('notes').trim() || null,
-    };
-    if (a) rec.active = fd.get('active') === 'on';
-    if (!rec.registration) return toast('Enter the registration', 'error');
-    const { data, error } = a
-      ? await sb.from('aircraft').update(rec).eq('id', a.id).select().single()
-      : await sb.from('aircraft').insert(rec).select().single();
-    if (error) return toast(error.code === '23505' ? 'That registration already exists' : error.message, 'error');
-    if (a) Object.assign(a, data);
-    else state.aircraft.push(data);
-    state.aircraft.sort((x, y) => x.registration.localeCompare(y.registration));
+    const rec = { type: fd.get('type').trim() || null, notes: fd.get('notes').trim() || null };
+    const { data, error } = await sb.from('aircraft').update(rec).eq('id', a.id).select().single();
+    if (error) return toast(error.message, 'error');
+    state.aircraft = data;
     toast('Saved', 'ok');
     go('aircraft');
   };
-  document.getElementById('del')?.addEventListener('click', async () => {
-    if (!confirm(`Delete ${a.registration}?`)) return;
-    const { error } = await sb.from('aircraft').delete().eq('id', a.id);
-    if (error) return toast(error.message, 'error');
-    state.aircraft = state.aircraft.filter((x) => x.id !== a.id);
-    go('aircraft');
-  });
 }
 
 // ---------- boot ----------
@@ -621,7 +607,7 @@ sb.auth.onAuthStateChange((_event, session) => {
   state.session = session;
   if (!session) {
     state.loaded = false;
-    state.aircraft = [];
+    state.aircraft = null;
     state.flights = [];
   }
   // Defer so we never call Supabase from inside the auth callback.

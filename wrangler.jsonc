@@ -15,5 +15,14 @@
   "vars": {
     "SUPABASE_URL": "https://ihnirdchqrpqbsyrlepl.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_y7eI_WuPf0taDeli_YWy-w_-CMM9kRu"
+  },
+  // Pull request previews (wrangler preview). There is only one Supabase project, so previews
+  // sign in against the live data, same as the site itself.
+  "previews": {
+    "vars": {
+      "SUPABASE_URL": "https://ihnirdchqrpqbsyrlepl.supabase.co",
+      "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_y7eI_WuPf0taDeli_YWy-w_-CMM9kRu"
+    },
+    "ai": { "binding": "AI" }
   }
 }
