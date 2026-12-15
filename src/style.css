@@ -194,3 +194,22 @@ body.no-scroll { overflow: hidden; }
 .install .share { width: 16px; height: 16px; vertical-align: -2px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .install-x { position: absolute; top: 6px; right: 8px; border: 0; background: none; color: var(--muted); font-size: 24px; line-height: 1; padding: 4px 6px; cursor: pointer; }
 .hero + .install, .notes + .install { margin-top: 10px; }
+
+/* next service */
+.svc-banner { display: flex; gap: 12px; align-items: center; border-radius: var(--radius); padding: 14px 16px; margin: 4px 0 12px;
+  background: color-mix(in srgb, #f59e0b 18%, var(--card)); border-left: 5px solid #f59e0b; }
+.svc-banner.over { background: color-mix(in srgb, var(--danger) 16%, var(--card)); border-left-color: var(--danger); }
+.svc-banner.booked { background: var(--card); border-left-color: var(--ok); }
+.svc-banner svg { width: 26px; height: 26px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.svc-banner b { display: block; }
+.svc-banner span { font-size: 14px; color: var(--muted); }
+.svc-card { display: block; margin-top: 10px; padding: 14px 16px; }
+.svc-card .svc-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.svc-left { font-weight: 750; font-variant-numeric: tabular-nums; color: var(--ok); }
+.svc-card.soon .svc-left { color: #d97706; }
+.svc-card.over .svc-left { color: var(--danger); }
+.empty-svc { display: flex; flex-direction: column; gap: 2px; }
+.form-hint { margin: 8px 4px 0; }
+.hero + .svc-banner { margin-top: 10px; }
+#svcLeft { color: var(--text); }
+#svcLeft.bad { color: var(--danger); }
