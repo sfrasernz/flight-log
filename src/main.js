@@ -42,6 +42,17 @@ const today = () => {
 };
 const toEmail = (u) => (u.includes('@') ? u.trim() : `${u.trim().toLowerCase()}@${USER_DOMAIN}`);
 
+// Signed-in person's name: the name they set on the Account page, else their username capitalised.
+function myName() {
+  const u = state.session?.user;
+  if (!u) return '';
+  const m = u.user_metadata || {};
+  const set = (m.display_name || m.full_name || m.name || '').trim();
+  if (set) return set;
+  const login = (u.email || '').split('@')[0];
+  return login.charAt(0).toUpperCase() + login.slice(1);
+}
+
 function toast(msg, kind = '') {
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
@@ -355,18 +366,31 @@ function renderFlightForm(id) {
   if (!state.aircraft) return go('flights');
   const f = existing || {
     flight_date: today(),
-    pilot: localStorage.getItem('fl.lastPilot') || '',
+    pilot: myName(),
     oil_added: 0,
   };
 
-  const names = [...new Set(state.flights.flatMap((x) => [x.pilot, x.passenger_2, x.passenger_3, x.passenger_4]).filter(Boolean))].sort();
+  // Pilot suggestions: everyone who has flown. Passenger suggestions: the people this login
+  // has flown with most often first, then everyone else's names.
+  const me = state.session?.user?.id;
+  const pilotNames = [...new Set([myName(), ...state.flights.map((x) => x.pilot)].filter(Boolean))].sort();
+  const paxCount = (rows) =>
+    rows
+      .flatMap((x) => [x.passenger_2, x.passenger_3, x.passenger_4])
+      .filter(Boolean)
+      .reduce((m, n) => m.set(n, (m.get(n) || 0) + 1), new Map());
+  const byFreq = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n]) => n);
+  const mine = byFreq(paxCount(state.flights.filter((x) => x.created_by === me)));
+  const others = [...new Set([...byFreq(paxCount(state.flights)), ...pilotNames])].filter((n) => !mine.includes(n) && n !== myName());
+  const paxNames = [...mine, ...others];
   const v = (k) => esc(f[k] ?? '');
 
   shell(
     'new',
     existing ? 'Edit flight' : `Log ${esc(REG)}`,
     `<form id="flight" class="form" novalidate>
-      <datalist id="names">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <datalist id="pilotNames">${pilotNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <datalist id="paxNames">${paxNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
 
       <div class="group">
         <input type="hidden" name="aircraft_id" value="${state.aircraft.id}" />
@@ -376,10 +400,10 @@ function renderFlightForm(id) {
 
       <h3 class="section">People</h3>
       <div class="group">
-        <label>Pilot<input name="pilot" list="names" value="${v('pilot')}" autocapitalize="words" required /></label>
-        <label>Passenger 2<input name="passenger_2" list="names" value="${v('passenger_2')}" autocapitalize="words" /></label>
-        <label>Passenger 3<input name="passenger_3" list="names" value="${v('passenger_3')}" autocapitalize="words" /></label>
-        <label>Passenger 4<input name="passenger_4" list="names" value="${v('passenger_4')}" autocapitalize="words" /></label>
+        <label>Pilot<input name="pilot" list="pilotNames" value="${v('pilot')}" autocapitalize="words" required /></label>
+        <label>Passenger 2<input name="passenger_2" list="paxNames" value="${v('passenger_2')}" autocapitalize="words" /></label>
+        <label>Passenger 3<input name="passenger_3" list="paxNames" value="${v('passenger_3')}" autocapitalize="words" /></label>
+        <label>Passenger 4<input name="passenger_4" list="paxNames" value="${v('passenger_4')}" autocapitalize="words" /></label>
       </div>
 
       <div class="eis">
@@ -504,7 +528,6 @@ function renderFlightForm(id) {
     if (existing) Object.assign(existing, data);
     else state.flights.unshift(data);
     state.flights.sort((a, b) => b.flight_date.localeCompare(a.flight_date) || b.hobbs_end - a.hobbs_end);
-    localStorage.setItem('fl.lastPilot', rec.pilot);
     toast(existing ? 'Flight updated' : 'Flight saved', 'ok');
     go('flights');
   };
@@ -836,6 +859,15 @@ function renderAccount() {
     'Account',
     `<div class="card account-head"><small class="muted">Signed in as</small><b>${esc(username)}</b></div>
 
+     <h3 class="section">Your name</h3>
+     <form id="namef" class="form" novalidate>
+       <div class="group">
+         <label>Name<input name="display_name" value="${esc(myName())}" autocapitalize="words" autocomplete="name" /></label>
+       </div>
+       <p class="muted small form-hint">Filled in as the pilot when you log a flight.</p>
+       <button class="btn block" type="submit">Save name</button>
+     </form>
+
      <h3 class="section">Change password</h3>
      <form id="pwf" class="form" novalidate>
        <div class="group">
@@ -850,6 +882,16 @@ function renderAccount() {
      <button class="btn block" id="logout">Sign out</button>`
   );
   document.getElementById('logout').onclick = () => sb.auth.signOut();
+  const nf = document.getElementById('namef');
+  nf.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = nf.elements.display_name.value.trim();
+    if (!name) return toast('Enter your name', 'error');
+    const { data, error } = await sb.auth.updateUser({ data: { display_name: name } });
+    if (error) return toast(error.message, 'error');
+    if (data?.user && state.session) state.session.user = data.user;
+    toast('Name saved', 'ok');
+  };
   const form = document.getElementById('pwf');
   form.onsubmit = async (e) => {
     e.preventDefault();
