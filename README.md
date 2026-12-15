@@ -52,6 +52,13 @@ feature locally use `npm run build && npx wrangler dev --remote`.
 
 The publishable key is safe to ship in the browser; the database is protected by row level security.
 
+## Statistics and account
+- **Stats** tab: hours flown, average and longest flight, Tacho per Hobbs hour, hours per month (last 12),
+  oil added and hours per quart, and hours by pilot, for this year, the last 12 months or all time.
+- **Account** tab: shows who is signed in, lets each user change their own password (they re-enter the
+  current one first), and signs out. Adding users and resetting forgotten passwords is done in Supabase
+  (Authentication → Users).
+
 ## Install on a phone
 - **iPhone (Safari):** Share → Add to Home Screen. The app shows these steps until it's installed.
 - **Android (Chrome):** the app shows an **Install app** button (or use the browser menu → Install app).
