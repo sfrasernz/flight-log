@@ -403,10 +403,14 @@ function renderFlightForm(id) {
 
       <h3 class="section">People</h3>
       <div class="group">
-        <label>Pilot<input name="pilot" list="pilotNames" value="${v('pilot')}" autocapitalize="words" required /></label>
-        <label>Passenger 2<input name="passenger_2" list="paxNames" value="${v('passenger_2')}" autocapitalize="words" /></label>
-        <label>Passenger 3<input name="passenger_3" list="paxNames" value="${v('passenger_3')}" autocapitalize="words" /></label>
-        <label>Passenger 4<input name="passenger_4" list="paxNames" value="${v('passenger_4')}" autocapitalize="words" /></label>
+        <div class="row">
+          <label>Pilot<input name="pilot" list="pilotNames" value="${v('pilot')}" autocapitalize="words" required /></label>
+          <label>Passenger 2<input name="passenger_2" list="paxNames" value="${v('passenger_2')}" autocapitalize="words" /></label>
+        </div>
+        <div class="row">
+          <label>Passenger 3<input name="passenger_3" list="paxNames" value="${v('passenger_3')}" autocapitalize="words" /></label>
+          <label>Passenger 4<input name="passenger_4" list="paxNames" value="${v('passenger_4')}" autocapitalize="words" /></label>
+        </div>
       </div>
 
       <div class="eis">
