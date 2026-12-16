@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import '@fontsource-variable/inter/opsz.css';
 import './style.css';
 import { photoToDataUrl, readTimers, checkReading } from './eis.js';
 
@@ -294,8 +295,8 @@ function renderFlights() {
   const last = lastFlight();
 
   let body = serviceBanner() + installCard(false) + hero(`<div class="hero-stats">
-      <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
       <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+      <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
       <div><small>${thisYear}</small><b>${yearHrs.toFixed(1)}</b></div>
     </div>`);
   if (!list.length) {
@@ -409,10 +410,18 @@ function renderFlightForm(id) {
       </div>
 
       <div class="eis">
-        <div class="eis-text"><b>Fill from EIS photo</b><small>Take or choose a photo of the Aircraft Timers page to fill Hobbs and Tacho end</small></div>
+        <div class="eis-text"><b>Fill from EIS photo</b><small>Take or choose a photo of the Aircraft Timers page to fill Tacho and Hobbs end</small></div>
         <button type="button" class="btn" data-pick>
           <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Choose photo</button>
         <input type="file" accept="image/*" id="eisPhoto" hidden />
+      </div>
+
+      <h3 class="section">Tacho</h3>
+      <div class="group">
+        <div class="row">
+          <label>Start<input name="tach_start" inputmode="decimal" value="${v('tach_start')}" /></label>
+          <label>End<input name="tach_end" inputmode="decimal" value="${v('tach_end')}" /></label>
+        </div>
       </div>
 
       <h3 class="section">Hobbs</h3>
@@ -422,14 +431,6 @@ function renderFlightForm(id) {
           <label>End<input name="hobbs_end" inputmode="decimal" value="${v('hobbs_end')}" required /></label>
         </div>
         <div class="computed"><span>Hours flown</span><b id="flown">–</b></div>
-      </div>
-
-      <h3 class="section">Tacho</h3>
-      <div class="group">
-        <div class="row">
-          <label>Start<input name="tach_start" inputmode="decimal" value="${v('tach_start')}" /></label>
-          <label>End<input name="tach_end" inputmode="decimal" value="${v('tach_end')}" /></label>
-        </div>
       </div>
 
       <h3 class="section">Fuel &amp; oil</h3>
@@ -537,14 +538,14 @@ function renderFlightForm(id) {
     const prev = lastFlight(existing?.id);
     const gap = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) > 0.05;
     if (rec.flight_date > today()) doubts.push(`The date ${fmtDate(rec.flight_date)} is in the future.`);
-    if (!existing && gap(rec.hobbs_start, prev?.hobbs_end))
-      doubts.push(`Hobbs start ${fmt1(rec.hobbs_start)} doesn't match the last flight's end (${fmt1(prev.hobbs_end)}).`);
     if (!existing && gap(rec.tach_start, prev?.tach_end))
       doubts.push(`Tacho start ${fmt1(rec.tach_start)} doesn't match the last flight's end (${fmt1(prev.tach_end)}).`);
-    if (rec.hobbs_end - rec.hobbs_start > 8)
-      doubts.push(`${(rec.hobbs_end - rec.hobbs_start).toFixed(1)} hrs is a long flight. Check Hobbs end.`);
+    if (!existing && gap(rec.hobbs_start, prev?.hobbs_end))
+      doubts.push(`Hobbs start ${fmt1(rec.hobbs_start)} doesn't match the last flight's end (${fmt1(prev.hobbs_end)}).`);
     if (rec.tach_start != null && rec.tach_end != null && rec.tach_end - rec.tach_start > 8)
       doubts.push(`${(rec.tach_end - rec.tach_start).toFixed(1)} tacho hrs is a lot for one flight. Check Tacho end.`);
+    if (rec.hobbs_end - rec.hobbs_start > 8)
+      doubts.push(`${(rec.hobbs_end - rec.hobbs_start).toFixed(1)} hrs is a long flight. Check Hobbs end.`);
     if (doubts.length && !confirm(`Please check:\n\n• ${doubts.join('\n• ')}\n\nSave anyway?`)) return;
 
     const btn = form.querySelector('[type=submit]');
@@ -620,8 +621,8 @@ function openReadingSheet(file, { hobbsStart, tachStart, apply }) {
       <form class="form" id="readingForm" novalidate>
         <div class="group">
           <div class="row">
-            <label>Hobbs end<input name="hobbs" inputmode="decimal" value="${r.hobbs != null ? r.hobbs.toFixed(1) : ''}" /></label>
             <label>Tacho end<input name="tach" inputmode="decimal" value="${r.tach != null ? r.tach.toFixed(1) : ''}" /></label>
+            <label>Hobbs end<input name="hobbs" inputmode="decimal" value="${r.hobbs != null ? r.hobbs.toFixed(1) : ''}" /></label>
           </div>
           <div class="computed"><span>Hours flown</span><b id="sheetFlown">–</b></div>
         </div>
@@ -669,8 +670,8 @@ function renderAircraft() {
     'aircraft',
     'Aircraft',
     `${hero(`<div class="hero-stats four">
-        <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
         <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+        <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
         <div><small>Logged</small><b>${hrs.toFixed(1)}</b></div>
         <div><small>Fuel</small><b>${last?.fuel_remaining != null ? fmt1(last.fuel_remaining) + ' ' + FUEL_UNIT : '–'}</b></div>
       </div>
