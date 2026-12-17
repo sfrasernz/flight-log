@@ -233,7 +233,7 @@ function serviceStatus() {
   const remaining = current == null ? null : due - current;
   const warn = Number(a.service_warn_hours ?? 10);
   const level = remaining == null ? 'ok' : remaining <= 0 ? 'over' : remaining <= warn ? 'soon' : 'ok';
-  return { basis, label: basis === 'tach' ? 'Tacho' : 'Hobbs', due, current, remaining, warn, level,
+  return { basis, label: basis === 'tach' ? 'Tach' : 'Hobbs', due, current, remaining, warn, level,
     booked: a.service_booked_date, note: a.service_note };
 }
 
@@ -295,7 +295,7 @@ function renderFlights() {
   const last = lastFlight();
 
   let body = serviceBanner() + installCard(false) + hero(`<div class="hero-stats">
-      <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+      <div><small>Tach</small><b>${fmt1(last?.tach_end)}</b></div>
       <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
       <div><small>${thisYear}</small><b>${yearHrs.toFixed(1)}</b></div>
     </div>`);
@@ -414,13 +414,13 @@ function renderFlightForm(id) {
       </div>
 
       <div class="eis">
-        <div class="eis-text"><b>Fill from EIS photo</b><small>Take or choose a photo of the Aircraft Timers page to fill Tacho and Hobbs end</small></div>
+        <div class="eis-text"><b>Fill from EIS photo</b><small>Take or choose a photo of the Aircraft Timers page to fill Tach and Hobbs end</small></div>
         <button type="button" class="btn" data-pick>
           <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Choose photo</button>
         <input type="file" accept="image/*" id="eisPhoto" hidden />
       </div>
 
-      <h3 class="section">Tacho</h3>
+      <h3 class="section">Tach</h3>
       <div class="group">
         <div class="row">
           <label>Start<input name="tach_start" inputmode="decimal" value="${v('tach_start')}" /></label>
@@ -535,7 +535,7 @@ function renderFlightForm(id) {
     if (rec.hobbs_start == null || rec.hobbs_end == null) return toast('Enter Hobbs start and end', 'error');
     if (rec.hobbs_end < rec.hobbs_start) return toast('Hobbs end is less than start', 'error');
     if (rec.tach_start != null && rec.tach_end != null && rec.tach_end < rec.tach_start)
-      return toast('Tacho end is less than start', 'error');
+      return toast('Tach end is less than start', 'error');
 
     // Things that are allowed but usually a typo: ask before saving.
     const doubts = [];
@@ -543,11 +543,11 @@ function renderFlightForm(id) {
     const gap = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) > 0.05;
     if (rec.flight_date > today()) doubts.push(`The date ${fmtDate(rec.flight_date)} is in the future.`);
     if (!existing && gap(rec.tach_start, prev?.tach_end))
-      doubts.push(`Tacho start ${fmt1(rec.tach_start)} doesn't match the last flight's end (${fmt1(prev.tach_end)}).`);
+      doubts.push(`Tach start ${fmt1(rec.tach_start)} doesn't match the last flight's end (${fmt1(prev.tach_end)}).`);
     if (!existing && gap(rec.hobbs_start, prev?.hobbs_end))
       doubts.push(`Hobbs start ${fmt1(rec.hobbs_start)} doesn't match the last flight's end (${fmt1(prev.hobbs_end)}).`);
     if (rec.tach_start != null && rec.tach_end != null && rec.tach_end - rec.tach_start > 8)
-      doubts.push(`${(rec.tach_end - rec.tach_start).toFixed(1)} tacho hrs is a lot for one flight. Check Tacho end.`);
+      doubts.push(`${(rec.tach_end - rec.tach_start).toFixed(1)} tach hrs is a lot for one flight. Check Tach end.`);
     if (rec.hobbs_end - rec.hobbs_start > 8)
       doubts.push(`${(rec.hobbs_end - rec.hobbs_start).toFixed(1)} hrs is a long flight. Check Hobbs end.`);
     if (doubts.length && !confirm(`Please check:\n\n• ${doubts.join('\n• ')}\n\nSave anyway?`)) return;
@@ -625,7 +625,7 @@ function openReadingSheet(file, { hobbsStart, tachStart, apply }) {
       <form class="form" id="readingForm" novalidate>
         <div class="group">
           <div class="row">
-            <label>Tacho end<input name="tach" inputmode="decimal" value="${r.tach != null ? r.tach.toFixed(1) : ''}" /></label>
+            <label>Tach end<input name="tach" inputmode="decimal" value="${r.tach != null ? r.tach.toFixed(1) : ''}" /></label>
             <label>Hobbs end<input name="hobbs" inputmode="decimal" value="${r.hobbs != null ? r.hobbs.toFixed(1) : ''}" /></label>
           </div>
           <div class="computed"><span>Hours flown</span><b id="sheetFlown">–</b></div>
@@ -674,7 +674,7 @@ function renderAircraft() {
     'aircraft',
     'Aircraft',
     `${hero(`<div class="hero-stats four">
-        <div><small>Tacho</small><b>${fmt1(last?.tach_end)}</b></div>
+        <div><small>Tach</small><b>${fmt1(last?.tach_end)}</b></div>
         <div><small>Hobbs</small><b>${fmt1(last?.hobbs_end)}</b></div>
         <div><small>Logged</small><b>${hrs.toFixed(1)}</b></div>
         <div><small>Fuel</small><b>${last?.fuel_remaining != null ? fmt1(last.fuel_remaining) + ' ' + FUEL_UNIT : '–'}</b></div>
@@ -706,7 +706,7 @@ function renderAircraftForm() {
         <div class="row">
           <label>Due at (hrs)<input name="service_due_hours" inputmode="decimal" value="${esc(a.service_due_hours)}" placeholder="e.g. 1950.0" /></label>
           <label>Counted on<select name="service_due_basis">
-            <option value="tach" ${a.service_due_basis !== 'hobbs' ? 'selected' : ''}>Tacho</option>
+            <option value="tach" ${a.service_due_basis !== 'hobbs' ? 'selected' : ''}>Tach</option>
             <option value="hobbs" ${a.service_due_basis === 'hobbs' ? 'selected' : ''}>Hobbs</option>
           </select></label>
         </div>
@@ -824,7 +824,7 @@ function renderStats() {
       ${tile('Hours flown', total.toFixed(1), `${n} flight${n === 1 ? '' : 's'} on ${days} day${days === 1 ? '' : 's'}`)}
       ${tile('Average flight', (total / n).toFixed(1) + ' hrs', `${Math.floor(avgMins / 60)}h ${avgMins % 60}m`)}
       ${tile('Longest flight', fmt1(hrs(longest)) + ' hrs', `${fmtDate(longest.flight_date)} · ${esc(longest.pilot)}`)}
-      ${tile('Tacho per Hobbs hr', tachHobbs ? (tachHrs / tachHobbs).toFixed(2) : '–', tachHobbs ? `${tachHrs.toFixed(1)} tacho hrs` : 'needs tacho readings')}
+      ${tile('Tach per Hobbs hr', tachHobbs ? (tachHrs / tachHobbs).toFixed(2) : '–', tachHobbs ? `${tachHrs.toFixed(1)} tach hrs` : 'needs tach readings')}
     </div>
 
     <h3 class="section">Hours per month</h3>

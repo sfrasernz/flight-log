@@ -7,11 +7,11 @@ It installs to a phone's home screen and opens full screen like a native app.
 Static frontend (Vite, plain JS) on Cloudflare; data and sign-in on Supabase (free tier).
 
 ## What it records per flight
-Aircraft, date, description, pilot, passengers 2–4, Hobbs start/end, tacho start/end,
+Aircraft, date, description, pilot, passengers 2–4, Hobbs start/end, tach start/end,
 hours flown (Hobbs end − Hobbs start, calculated by the database), oil added, fuel remaining.
 Start readings are pre-filled from that aircraft's previous flight. Flights can be exported to CSV.
 
-## Fill Hobbs and Tacho from an EIS photo
+## Fill Hobbs and Tach from an EIS photo
 On the Log flight screen, tap **Choose photo** (the phone offers the camera or the photo library)
 and pick a photo of the EIS "Aircraft Timers" page.
 The app shrinks the photo and sends it to `/api/read-timers` (the Worker in `worker/index.js`),
@@ -53,7 +53,7 @@ feature locally use `npm run build && npx wrangler dev --remote`.
 The publishable key is safe to ship in the browser; the database is protected by row level security.
 
 ## Statistics and account
-- **Stats** tab: hours flown, average and longest flight, Tacho per Hobbs hour, hours per month (last 12),
+- **Stats** tab: hours flown, average and longest flight, Tach per Hobbs hour, hours per month (last 12),
   oil added and hours per quart, and hours by pilot, for this year, the last 12 months or all time.
 - **Account** tab: shows who is signed in, lets each user change their own password (they re-enter the
   current one first), and signs out. Adding users and resetting forgotten passwords is done in Supabase
