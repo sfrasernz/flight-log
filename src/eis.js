@@ -50,7 +50,7 @@ export function checkReading({ hobbsStart, tachStart, hobbs, tach, hobbsCurrent 
     else if (d > 15) w.push(`${label} is ${f(d)} hrs past the start reading ${f(start)}. Check it.`);
   };
   check('Hobbs', hobbsStart, hobbs);
-  check('Tacho', tachStart, tach);
+  check('Tach', tachStart, tach);
   if (hobbs != null && hobbsStart != null && hobbsCurrent > 0 && Math.abs(hobbs - hobbsStart - hobbsCurrent) > 0.15)
     w.push(`The EIS shows ${f(hobbsCurrent)} hrs this flight, but Hobbs end minus start is ${f(hobbs - hobbsStart)}.`);
   return w;
